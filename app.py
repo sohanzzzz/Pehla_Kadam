@@ -165,3 +165,96 @@ for msg_id in remaining:
         break
     selected_messages.append(msg_id)
 print(selected_messages)
+
+selected_df = df.merge(
+    output_df,
+    on="message_id"
+)
+
+selected_df = selected_df[
+    selected_df["message_id"].isin(selected_messages)
+]
+
+print(selected_df[["message_id", "message", "intent"]])\
+
+reply_system_prompt = f"""
+You are a professional customer support agent
+for Pehla Kadam.
+
+Follow these support policies strictly:
+
+{policy}
+
+Instructions:
+- Respond to the customer's actual problem.
+- Follow the policy corresponding to the given intent.
+- Never invent information or make unsupported promises.
+- Keep every reply under 60 words.
+- Use Hinglish if the customer writes in Hinglish.
+- Be polite and professional.
+- Do not use emojis.
+- If information required to resolve an issue is missing,
+  politely ask the customer for it.
+- For stop_messages, confirm unsubscription in one line
+  and say nothing else.
+
+Return only the customer-facing reply.
+Do not include the intent, explanation or quotation marks.
+"""
+
+def generate_reply(message_id, message, intent):
+
+    prompt = f"""
+    Message ID: {message_id}
+
+    Customer Message:
+    {message}
+
+    Predicted Intent:
+    {intent}
+
+    Draft an appropriate customer support reply.
+    """
+
+    response = client.models.generate_content(
+        model=MODEL,
+        contents=prompt,
+        config=types.GenerateContentConfig(
+            system_instruction=reply_system_prompt
+        )
+    )
+
+    reply = (response.text or "").strip()
+    return reply 
+    #return print(reply)
+#reply1=generate_reply(selected_df["message_id"][0],selected_df["message"][0],selected_df["intent"][0])
+draft_replies = {}
+
+for msg_id, msg, intent in zip(
+    selected_df["message_id"],
+    selected_df["message"],
+    selected_df["intent"]
+):
+    reply = generate_reply(msg_id, msg, intent)
+    draft_replies[msg_id] = reply
+    time.sleep(5)
+
+final_df = df[["message_id"]].merge(
+    output_df[["message_id", "intent"]],
+    on="message_id",
+    how="left"
+)
+
+final_df["draft_reply"] = ""
+
+for msg_id, reply in draft_replies.items():
+    final_df.loc[
+        final_df["message_id"] == msg_id,
+        "draft_reply"
+    ] = reply
+
+final_df = final_df[
+    ["message_id", "intent", "draft_reply"]
+]
+
+final_df.to_csv("final_output.csv", index=False)
