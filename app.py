@@ -7,11 +7,14 @@ from google.genai import errors
 import json
 import time
 load_dotenv()
+
 API_KEY=os.getenv("API_KEY")
 MODEL=os.getenv("MODEL")
+
 client = genai.Client(
     api_key=API_KEY
 )
+
 df=pd.read_csv("support_messages_200.csv")
 
 with open("reply_policy.txt", "r") as file:
@@ -61,11 +64,13 @@ Return valid JSON only:
 message_id = df["message_id"].tolist()
 message = df["message"].tolist()
 
+#Classification function
 def classify_message(message_id, message):
     prompt = f"""
         Message ID: {message_id}
         Student Message: {message}
         """
+    #rate limiting and failure retry in gemini client 
     for attempt in range(5):
         try:
             response = client.models.generate_content(
@@ -97,6 +102,7 @@ def classify_message(message_id, message):
         raise ValueError("Message ID mismatch")
 
     return intent
+#Exporting the classified msgs with intent in the CSV file
 results = []
 if os.path.exists("classified_messages.csv"):
     output_df = pd.read_csv(
@@ -138,3 +144,24 @@ for msg_id, msg in zip(df["message_id"], df["message"]):
 print("Classification completed!")
 print("Total classified:", len(output_df))
 
+#Selevting msgs for each intent for draft replies
+
+output_df = pd.read_csv("classified_messages.csv")
+selected_messages = []
+
+for intent in Intents:
+    matching = output_df[output_df["intent"] == intent]
+    if not matching.empty:
+        selected_messages.append(matching.iloc[0]["message_id"])
+#Selecting remaining msgs
+remaining = []
+
+for msg_id in output_df["message_id"]:
+    if msg_id not in selected_messages:
+        remaining.append(msg_id)
+
+for msg_id in remaining:
+    if len(selected_messages) == 10:
+        break
+    selected_messages.append(msg_id)
+print(selected_messages)
