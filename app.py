@@ -3,7 +3,9 @@ import os
 from dotenv import load_dotenv
 from google import genai
 from google.genai import types
+from google.genai import errors
 import json
+import time
 load_dotenv()
 API_KEY=os.getenv("API_KEY")
 MODEL=os.getenv("MODEL")
@@ -64,14 +66,29 @@ def classify_message(message_id, message):
         Message ID: {message_id}
         Student Message: {message}
         """
-    response = client.models.generate_content(
-            model=MODEL,
-            contents=prompt,
-            config=types.GenerateContentConfig(
-                system_instruction=system_prompt,
-                response_mime_type="application/json"
+    for attempt in range(5):
+        try:
+            response = client.models.generate_content(
+                model=MODEL,
+                contents=prompt,
+                config=types.GenerateContentConfig(
+                    system_instruction=system_prompt,
+                    response_mime_type="application/json"
+                )
             )
-        )
+            break
+
+        except errors.APIError as e:
+            if e.code not in [429, 503]:
+                raise
+
+            wait_time = min(10 * (2 ** attempt), 60)
+
+            print(f"Error {e.code}. Retrying in {wait_time} seconds...")
+            time.sleep(wait_time)
+
+    else:
+        raise RuntimeError("Gemini failed after 5 attempts")
     result = json.loads(response.text)
     intent = result.get("intent")
     if intent not in Intents:
@@ -80,9 +97,44 @@ def classify_message(message_id, message):
         raise ValueError("Message ID mismatch")
 
     return intent
-test_result = classify_message(
-    df.loc[0, "message_id"],
-    df.loc[0, "message"]
-)
+results = []
+if os.path.exists("classified_messages.csv"):
+    output_df = pd.read_csv(
+        "classified_messages.csv",
+        dtype={"message_id": str}
+    )
+else:
+    output_df = pd.DataFrame(
+        columns=["message_id", "intent"]
+    )
 
-print(test_result)
+completed_ids = set(output_df["message_id"].astype(str))
+
+for msg_id, msg in zip(df["message_id"], df["message"]):
+
+    if str(msg_id) in completed_ids:
+        continue
+
+    intent = classify_message(msg_id, msg)
+
+    new_row = pd.DataFrame([{
+        "message_id": str(msg_id),
+        "intent": intent
+    }])
+
+    output_df = pd.concat(
+        [output_df, new_row],
+        ignore_index=True
+    )
+
+    output_df.to_csv("classified_messages.csv", index=False)
+
+    completed_ids.add(str(msg_id))
+
+    print(f"{msg_id}: {intent}")
+
+    time.sleep(5)
+
+print("Classification completed!")
+print("Total classified:", len(output_df))
+
