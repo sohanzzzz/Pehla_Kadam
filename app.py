@@ -73,4 +73,16 @@ def classify_message(message_id, message):
             )
         )
     result = json.loads(response.text)
-    return result
+    intent = result.get("intent")
+    if intent not in Intents:
+        raise ValueError(f"Invalid intent: {intent}")
+    if result.get("message_id") != str(message_id):
+        raise ValueError("Message ID mismatch")
+
+    return intent
+test_result = classify_message(
+    df.loc[0, "message_id"],
+    df.loc[0, "message"]
+)
+
+print(test_result)
