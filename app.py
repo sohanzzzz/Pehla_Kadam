@@ -3,7 +3,7 @@ import os
 from dotenv import load_dotenv
 from google import genai
 from google.genai import types
-
+import json
 load_dotenv()
 API_KEY=os.getenv("API_KEY")
 MODEL=os.getenv("MODEL")
@@ -56,3 +56,21 @@ Return valid JSON only:
   "intent": "allowed_intent"
 }
 """
+message_id = df["message_id"].tolist()
+message = df["message"].tolist()
+
+def classify_message(message_id, message):
+    prompt = f"""
+        Message ID: {message_id}
+        Student Message: {message}
+        """
+    response = client.models.generate_content(
+            model=MODEL,
+            contents=prompt,
+            config=types.GenerateContentConfig(
+                system_instruction=system_prompt,
+                response_mime_type="application/json"
+            )
+        )
+    result = json.loads(response.text)
+    return result
